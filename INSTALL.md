@@ -60,11 +60,15 @@ Put these in a `.env` file next to `docker-compose.yml`. The defaults work for m
 | `OFFLINE_MAX_FILE_MB` | `500` | Largest sealed drop, in MB |
 | `OFFLINE_MAX_STORAGE_MB` | `2048` | Total space for sealed drops, in MB |
 | `OFFLINE_TTL_HOURS` | `24` | How long a sealed drop waits before it's deleted |
+| `OFFLINE_DEVICE_MAX_MB` | `0` (no limit) | Most data one device can have waiting at once, in MB. Counted per sender and freed when the recipient collects. Requires 0.5.0 or later. |
+| `OFFLINE_DEVICE_MAX_ITEMS` | `0` (no limit) | Most sealed drops one device can have waiting at once. Requires 0.5.0 or later. |
 | `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | none | Your TURN server, for networks that block direct connections |
 | `ICE_SERVERS_JSON` | public STUN | Replaces the full ICE server list. The default uses Cloudflare and Google STUN servers. |
 | `TRUST_PROXY` | `true` | Read client addresses from proxy headers. Set it to `false` if there is no proxy. |
 | `FILETOSS_BIND_HOST` | `0.0.0.0` | Host address Docker publishes the port on. Use `127.0.0.1` behind a proxy on the same machine. |
 | `PORT` | `8080` | Port published on the host |
+
+On a server many people share, limit each device so one person can't fill the space for everyone, for example `OFFLINE_MAX_FILE_MB=100`, `OFFLINE_DEVICE_MAX_MB=200`, `OFFLINE_DEVICE_MAX_ITEMS=5` and `OFFLINE_TTL_HOURS=12`.
 
 ## Feedback
 

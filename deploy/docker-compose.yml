@@ -22,6 +22,9 @@ services:
       OFFLINE_MAX_FILE_MB: "${OFFLINE_MAX_FILE_MB:-500}"
       OFFLINE_MAX_STORAGE_MB: "${OFFLINE_MAX_STORAGE_MB:-2048}"
       OFFLINE_TTL_HOURS: "${OFFLINE_TTL_HOURS:-24}"
+      # Per-device limits for shared servers (0 = no limit). Needs 0.5.0 or later.
+      OFFLINE_DEVICE_MAX_MB: "${OFFLINE_DEVICE_MAX_MB:-0}"
+      OFFLINE_DEVICE_MAX_ITEMS: "${OFFLINE_DEVICE_MAX_ITEMS:-0}"
       ACCESS_KEY: "${ACCESS_KEY:-}"
       TURN_URL: "${TURN_URL:-}"
       TURN_USERNAME: "${TURN_USERNAME:-}"
