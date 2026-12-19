@@ -14,7 +14,7 @@ Download from [Releases](https://github.com/Mighty077/FileToss-releases/releases
 
 The installers aren't notarized by Apple or signed with a Windows certificate, so your system may warn you the first time. On a Mac, allow FileToss in System Settings → Privacy & Security. On Windows, choose More info → Run anyway.
 
-The desktop app updates itself: choose **Check for updates…** from the menu bar or tray icon. FileToss 0.4.0 and earlier look for updates in an old place, so install 0.4.1 or later by hand once.
+The desktop app updates itself: choose **Check for updates…** from the menu bar or tray icon. Test versions (such as 0.5.0-beta.2) are offered every new version, test or final. FileToss 0.4.0 and earlier look for updates in an old place, and test versions 0.4.1-beta.1 to 0.5.0-beta.2 can't find test updates, so install a newer version by hand once.
 
 To use your own server in the desktop app, set its address from the menu bar or tray icon. Devices can only find each other on the same server.
 
