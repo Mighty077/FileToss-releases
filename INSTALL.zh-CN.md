@@ -60,11 +60,15 @@ toss.example.com {
 | `OFFLINE_MAX_FILE_MB` | `500` | 单个离线暂存的上限，单位 MB |
 | `OFFLINE_MAX_STORAGE_MB` | `2048` | 离线暂存的总空间，单位 MB |
 | `OFFLINE_TTL_HOURS` | `24` | 离线暂存保留多久后删除 |
+| `OFFLINE_DEVICE_MAX_MB` | `0`（不限） | 每台设备同时最多暂存多少 MB。按发送方计算，对方接收后释放。需要 0.5.0 或更新版本。 |
+| `OFFLINE_DEVICE_MAX_ITEMS` | `0`（不限） | 每台设备同时最多暂存几个文件。需要 0.5.0 或更新版本。 |
 | `TURN_URL`、`TURN_USERNAME`、`TURN_CREDENTIAL` | 无 | 自己的 TURN 服务器，用于无法直连的网络 |
 | `ICE_SERVERS_JSON` | 公共 STUN | 替换完整的 ICE 服务器列表。默认使用 Cloudflare 和 Google 的 STUN 服务器。 |
 | `TRUST_PROXY` | `true` | 从代理请求头读取客户端地址。没有代理时设为 `false`。 |
 | `FILETOSS_BIND_HOST` | `0.0.0.0` | Docker 在主机上发布端口的地址。代理在同一台机器上时用 `127.0.0.1`。 |
 | `PORT` | `8080` | 主机上发布的端口 |
+
+多人共用的服务器建议按设备限制，免得一个人占满所有人的空间，例如 `OFFLINE_MAX_FILE_MB=100`、`OFFLINE_DEVICE_MAX_MB=200`、`OFFLINE_DEVICE_MAX_ITEMS=5`、`OFFLINE_TTL_HOURS=12`。
 
 ## 反馈
 
