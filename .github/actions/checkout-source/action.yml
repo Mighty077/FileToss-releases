@@ -1,0 +1,32 @@
+name: Check out FileToss source
+description: Fetch one commit of the private source into ./source without printing commit messages or refs.
+
+inputs:
+  sha:
+    description: Full commit SHA to check out
+    required: true
+  token:
+    description: Read-only token for the private source repository
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SHA: ${{ inputs.sha }}
+        TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Invalid source SHA"; exit 1; }
+        auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+        echo "::add-mask::$auth"
+        git init -q source
+        cd source
+        git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+          fetch -q --no-tags --depth=1 https://github.com/Mighty077/FileToss.git "$SHA" >/dev/null 2>&1 \
+          || { echo "::error::Couldn't fetch the source commit. Check SOURCE_READ_TOKEN (Contents: read on Mighty077/FileToss)."; exit 1; }
+        git -c advice.detachedHead=false checkout -q FETCH_HEAD
+        test "$(git rev-parse HEAD)" = "$SHA"
+        echo "VERIFY_LOGS=$RUNNER_TEMP/verify-logs" >> "$GITHUB_ENV"
+        echo "Checked out the source commit."

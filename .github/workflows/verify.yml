@@ -1,0 +1,312 @@
+name: Verify
+
+# Full checks for one commit of the private source repository Mighty077/FileToss.
+# The public log shows only which checks passed. Failure logs are encrypted and
+# posted to the private PR, or to a private Issue labelled ci-failed.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA in Mighty077/FileToss
+        required: true
+        type: string
+      pr:
+        description: Pull request number in Mighty077/FileToss (empty for main)
+        required: false
+        type: string
+        default: ""
+
+run-name: Verify ${{ inputs.pr != '' && format('PR {0}', inputs.pr) || 'main' }} · ${{ inputs.sha }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ inputs.pr != '' && format('pr-{0}', inputs.pr) || inputs.sha }}
+  cancel-in-progress: ${{ inputs.pr != '' }}
+
+jobs:
+  start:
+    name: Start
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: failure-report
+    outputs:
+      proceed: ${{ steps.pending.outputs.proceed }}
+    steps:
+      - name: Validate inputs
+        env:
+          SHA: ${{ inputs.sha }}
+          PR: ${{ inputs.pr }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full 40-character commit SHA"; exit 1; }
+          [[ "$PR" =~ ^[0-9]*$ ]] || { echo "::error::pr must be a number or empty"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Set the private commit status to pending
+        id: pending
+        env:
+          REPORT_TOKEN: ${{ secrets.CI_REPORT_TOKEN }}
+          SOURCE_SHA: ${{ inputs.sha }}
+          SOURCE_PR: ${{ inputs.pr }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 .github/scripts/report.py pending
+
+  server:
+    name: Rust Server
+    needs: start
+    if: needs.start.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: source-access
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      - uses: ./.github/actions/checkout-source
+        with:
+          sha: ${{ inputs.sha }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: source/server
+          save-if: ${{ inputs.pr == '' }}
+      - run: bash .github/scripts/q.sh "cargo fmt" bash -c 'cd source/server && cargo fmt --check'
+      - run: bash .github/scripts/q.sh "cargo clippy" bash -c 'cd source/server && cargo clippy --locked --all-targets -- -D warnings'
+      - run: bash .github/scripts/q.sh "cargo test" bash -c 'cd source/server && cargo test --locked'
+      - run: >-
+          bash .github/scripts/q.sh "Generated TypeScript matches protocol.rs" bash -c
+          'cd source/server && git add -N ../web/src/generated/server && git diff --exit-code -- ../web/src/generated/server'
+      - uses: ./.github/actions/seal-log
+        if: failure()
+        with:
+          name: server
+          public-key: ${{ vars.LOG_PUBLIC_KEY }}
+
+  desktop-contract:
+    name: Desktop Contract
+    needs: start
+    if: needs.start.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: source-access
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      - uses: ./.github/actions/checkout-source
+        with:
+          sha: ${{ inputs.sha }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: source/desktop/contract
+          save-if: ${{ inputs.pr == '' }}
+      - run: bash .github/scripts/q.sh "cargo fmt" bash -c 'cd source/desktop/contract && cargo fmt --check'
+      - run: bash .github/scripts/q.sh "cargo clippy" bash -c 'cd source/desktop/contract && cargo clippy --locked --all-targets -- -D warnings'
+      - run: bash .github/scripts/q.sh "cargo test" bash -c 'cd source/desktop/contract && cargo test --locked'
+      - run: bash .github/scripts/q.sh "Update manifest tests" bash -c 'cd source/desktop/contract && python3 ../scripts/test-update-manifest.py'
+      - run: >-
+          bash .github/scripts/q.sh "Generated TypeScript matches the desktop contract" bash -c
+          'cd source/desktop/contract && git add -N ../../web/src/generated/desktop && git diff --exit-code -- ../../web/src/generated/desktop'
+      - uses: ./.github/actions/seal-log
+        if: failure()
+        with:
+          name: desktop-contract
+          public-key: ${{ vars.LOG_PUBLIC_KEY }}
+
+  web:
+    name: React PWA
+    needs: start
+    if: needs.start.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: source-access
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      - uses: ./.github/actions/checkout-source
+        with:
+          sha: ${{ inputs.sha }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: source/web/package-lock.json
+      - run: bash .github/scripts/q.sh "Release version sync" bash -c 'cd source && npm run check:release'
+      - run: bash .github/scripts/q.sh "Release tag validation tests" bash -c 'cd source && node --test .github/scripts/test-release.mjs'
+      - run: bash .github/scripts/q.sh "npm ci" bash -c 'cd source/web && npm ci'
+      - run: bash .github/scripts/q.sh "npm test" bash -c 'cd source/web && npm test'
+      - run: bash .github/scripts/q.sh "npm run build" bash -c 'cd source/web && npm run build'
+      - uses: ./.github/actions/seal-log
+        if: failure()
+        with:
+          name: web
+          public-key: ${{ vars.LOG_PUBLIC_KEY }}
+
+  desktop:
+    name: Desktop (${{ matrix.label }})
+    needs: start
+    if: needs.start.outputs.proceed == 'true'
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 60
+    environment: source-access
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            label: macos-arm64
+          - platform: windows-latest
+            label: windows-x64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      - uses: ./.github/actions/checkout-source
+        with:
+          sha: ${{ inputs.sha }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            source/desktop/package-lock.json
+            source/web/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: source/desktop/src-tauri
+          save-if: ${{ inputs.pr == '' }}
+      - run: bash .github/scripts/q.sh "Desktop npm ci" bash -c 'cd source/desktop && npm ci'
+      - run: bash .github/scripts/q.sh "Web npm ci" bash -c 'cd source/web && npm ci'
+      - run: bash .github/scripts/q.sh "Build the embedded frontend" bash -c 'cd source/desktop && npm run build:frontend'
+      - run: bash .github/scripts/q.sh "cargo clippy" bash -c 'cd source/desktop/src-tauri && cargo clippy --locked --all-targets -- -D warnings'
+      - run: bash .github/scripts/q.sh "Native desktop tests" bash -c 'cd source/desktop/src-tauri && cargo test --locked --lib'
+      - uses: ./.github/actions/seal-log
+        if: failure()
+        with:
+          name: desktop-${{ matrix.label }}
+          public-key: ${{ vars.LOG_PUBLIC_KEY }}
+
+  docker:
+    name: Docker (${{ matrix.arch }})
+    needs: start
+    if: needs.start.outputs.proceed == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    environment: source-access
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      - uses: ./.github/actions/checkout-source
+        with:
+          sha: ${{ inputs.sha }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
+      # Lets the plain buildx command below use the GitHub Actions cache.
+      - uses: crazy-max/ghaction-github-runtime@v3
+      - name: Build the image
+        env:
+          ARCH: ${{ matrix.arch }}
+          SAVE_CACHE: ${{ inputs.pr == '' }}
+        run: |
+          cache_to=()
+          if [ "$SAVE_CACHE" = true ]; then
+            cache_to=(--cache-to "type=gha,scope=verify-$ARCH,mode=max,ignore-error=true")
+          fi
+          bash .github/scripts/q.sh "docker build linux/$ARCH" docker buildx build --progress=plain \
+            --platform "linux/$ARCH" --load -t filetoss:ci \
+            --cache-from "type=gha,scope=verify-$ARCH" "${cache_to[@]}" source
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: >-
+          bash .github/scripts/q.sh "Install Playwright and Chromium" bash -c
+          'python -m pip install playwright==1.66.0 && python -m playwright install --with-deps --only-shell chromium'
+      - run: bash .github/scripts/q.sh "Test the image in Chromium" python source/.github/scripts/test-docker-web.py filetoss:ci
+      - uses: ./.github/actions/seal-log
+        if: failure()
+        with:
+          name: docker-${{ matrix.arch }}
+          public-key: ${{ vars.LOG_PUBLIC_KEY }}
+
+  report:
+    name: Report
+    needs: [start, server, desktop-contract, web, desktop, docker]
+    if: ${{ !cancelled() && needs.start.outputs.proceed == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: failure-report
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: contains(needs.*.result, 'failure')
+        with:
+          pattern: log-*
+          path: ${{ runner.temp }}/sealed
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Open sealed logs
+        env:
+          LOG_PRIVATE_KEY: ${{ secrets.LOG_PRIVATE_KEY }}
+        run: |
+          python -m pip install --quiet --disable-pip-version-check pyrage==1.4.0
+          python .github/scripts/seal.py open "$RUNNER_TEMP/sealed" "$RUNNER_TEMP/logs"
+      - name: Report to the private repository
+        env:
+          REPORT_TOKEN: ${{ secrets.CI_REPORT_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.sha }}
+          SOURCE_PR: ${{ inputs.pr }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+          PUBLIC_REPO: ${{ github.repository }}
+          LOG_DIR: ${{ runner.temp }}/logs
+        run: python .github/scripts/report.py final
+      - name: Delete sealed logs
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name | startswith("log-")) | .id' |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"; done

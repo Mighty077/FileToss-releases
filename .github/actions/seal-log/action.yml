@@ -1,0 +1,30 @@
+name: Seal failure log
+description: Encrypt the failed check's log with LOG_PUBLIC_KEY and hand it to the report job.
+
+inputs:
+  name:
+    description: Check id, used as the artifact and log name
+    required: true
+  public-key:
+    description: age recipient (vars.LOG_PUBLIC_KEY)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - shell: bash
+      env:
+        LOG_PUBLIC_KEY: ${{ inputs.public-key }}
+        CHECK: ${{ inputs.name }}
+      run: |
+        python -m pip install --quiet --disable-pip-version-check pyrage==1.4.0
+        python "$GITHUB_WORKSPACE/.github/scripts/seal.py" seal "${VERIFY_LOGS:-$RUNNER_TEMP/verify-logs}" "$RUNNER_TEMP/sealed/$CHECK.age" "$CHECK"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: log-${{ inputs.name }}
+        path: ${{ runner.temp }}/sealed/${{ inputs.name }}.age
+        retention-days: 1
+        if-no-files-found: error
