@@ -101,6 +101,26 @@ class LayoutTest(unittest.TestCase):
         self.assertIn("did not finish", table)
 
 
+class JobSelectionTest(unittest.TestCase):
+    JOBS = [("Check the release tag", "success"), ("Verify / Start", "success"), ("Verify / Rust Server", "failure"),
+            ("Verify / Report", "success"), ("Build desktop (macos-arm64)", "success"), ("Report", None)]
+
+    def test_called_workflow_keeps_its_own_jobs(self):
+        self.assertEqual(report.select_jobs(self.JOBS, prefix="Verify / "), [("Rust Server", "failure")])
+
+    def test_release_report_skips_verify_jobs(self):
+        self.assertEqual(report.select_jobs(self.JOBS, exclude="Verify / "),
+                         [("Check the release tag", "success"), ("Build desktop (macos-arm64)", "success")])
+
+    def test_markers_differ_by_kind(self):
+        os.environ["REPORT_KIND"] = "Release"
+        try:
+            self.assertEqual(report.marker(7, 1, 0), "<!-- filetoss-release run=7 attempt=1 part=0 -->")
+        finally:
+            del os.environ["REPORT_KIND"]
+        self.assertEqual(report.marker(7), "<!-- filetoss-verify run=7 -->")
+
+
 class QuietRunnerTest(unittest.TestCase):
     def run_q(self, d, *cmd):
         env = dict(os.environ, VERIFY_LOGS=d)

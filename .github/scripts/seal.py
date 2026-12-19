@@ -16,6 +16,8 @@ REDACTIONS = [
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}"), "[redacted GitHub token]"),
     (re.compile(r"\bdckr_pat_[A-Za-z0-9_-]{20,}"), "[redacted Docker token]"),
     (re.compile(r"AGE-SECRET-KEY-1[0-9A-Z]{20,}"), "[redacted age key]"),
+    # Tauri updater signing keys are base64 of "untrusted comment: rsign encrypted secret key".
+    (re.compile(r"dW50cnVzdGVkIGNvbW1lbnQ6IHJzaWdu[A-Za-z0-9+/=]*"), "[redacted signing key]"),
     (re.compile(r"(?im)^(\s*authorization:\s*).+$"), r"\1[redacted]"),
     (re.compile(r"(?i)(extraheader\s*=?\s*authorization:\s*)\S+(\s+\S+)?"), r"\1[redacted]"),
     (re.compile(r"(?i)(x-access-token:)[^@\s]+"), r"\1[redacted]"),

@@ -18,7 +18,6 @@ from pathlib import Path
 
 SOURCE = "Mighty077/FileToss"
 API = "https://api.github.com"
-CONTEXT = "FileToss Verify"
 LABEL = "ci-failed"
 MAX_BODY = 60000          # GitHub allows 65536 characters per comment
 CONTENT_BUDGET = MAX_BODY - 600
@@ -118,10 +117,16 @@ def summary_table(jobs):
     return "\n".join(rows)
 
 
+def kind():
+    """Report kind, such as "Verify" or "Release". Keeps the two reports of one run apart."""
+    return os.environ.get("REPORT_KIND", "Verify")
+
+
 def marker(run, attempt=None, part=None):
+    slug = kind().lower()
     if attempt is None:
-        return f"<!-- filetoss-verify run={run} -->"
-    return f"<!-- filetoss-verify run={run} attempt={attempt} part={part} -->"
+        return f"<!-- filetoss-{slug} run={run} -->"
+    return f"<!-- filetoss-{slug} run={run} attempt={attempt} part={part} -->"
 
 
 # ---- GitHub ----------------------------------------------------------------
@@ -135,17 +140,39 @@ def env(name, default=None):
 
 def set_status(token, sha, state, description, url):
     call("POST", f"/repos/{SOURCE}/statuses/{sha}", token,
-         {"state": state, "context": CONTEXT, "description": description[:140], "target_url": url})
+         {"state": state, "context": f"FileToss {kind()}", "description": description[:140], "target_url": url})
+
+
+def select_jobs(jobs, prefix="", exclude=""):
+    """Keep this report's jobs. A called workflow's jobs are named "<caller> / <job>"."""
+    picked = []
+    for name, result in jobs:
+        if exclude and name.startswith(exclude):
+            continue
+        if prefix:
+            if not name.startswith(prefix):
+                continue
+            name = name[len(prefix):]
+        if name not in ("Start", "Report"):
+            picked.append((name, result))
+    return picked
 
 
 def run_jobs(public_token, repo, run, attempt):
-    data = call("GET", f"/repos/{repo}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100", public_token)
-    return [(j["name"], j["conclusion"]) for j in data["jobs"] if j["name"] not in ("Start", "Report")]
+    jobs, page = [], 1
+    while True:
+        data = call("GET", f"/repos/{repo}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100&page={page}",
+                    public_token)
+        jobs += [(j["name"], j["conclusion"]) for j in data["jobs"]]
+        if len(data["jobs"]) < 100:
+            break
+        page += 1
+    return select_jobs(jobs, os.environ.get("JOB_PREFIX", ""), os.environ.get("EXCLUDE_PREFIX", ""))
 
 
 def posted_parts(token, number, run, attempt):
     found, page = set(), 1
-    prefix = f"run={run} attempt={attempt} part="
+    prefix = f"filetoss-{kind().lower()} run={run} attempt={attempt} part="
     while page <= 10:
         comments = call("GET", f"/repos/{SOURCE}/issues/{number}/comments?per_page=100&page={page}", token)
         for comment in comments:
@@ -203,7 +230,7 @@ def final():
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as out:
-            out.write(f"## FileToss Verify\n\n{summary_table(jobs)}\n\n")
+            out.write(f"## FileToss {kind()}\n\n{summary_table(jobs)}\n\n")
             if not ok:
                 out.write("Logs of failed checks are sent to the private repository.\n")
 
@@ -222,7 +249,7 @@ def final():
     parts, omitted = log_parts(logs)
     source = f"PR #{pr}" if pr else where
     header = "\n".join([
-        f"### FileToss Verify failed · {source}",
+        f"### FileToss {kind()} failed · {source}",
         "",
         f"Commit `{sha}` · [public run {run}, attempt {attempt}]({url})",
         "",
@@ -235,8 +262,8 @@ def final():
     if pr:
         number = int(pr)
     else:
-        title = f"[CI] Verify failed · {where} · {sha[:7]} · run {run}"
-        body = f"Verify failed on {where} at `{sha}`. [Public run]({url}). Logs are in the comments.\n\n{marker(run)}"
+        title = f"[CI] {kind()} failed · {where} · {sha[:7]} · run {run}"
+        body = f"{kind()} failed on {where} at `{sha}`. [Public run]({url}). Logs are in the comments.\n\n{marker(run)}"
         number = find_or_open_issue(token, run, title, body)
 
     comments = [header] + [f"**Log {i} of {len(parts)}**\n\n{p}" for i, p in enumerate(parts, 1)]
