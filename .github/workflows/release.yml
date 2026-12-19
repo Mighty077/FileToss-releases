@@ -2,7 +2,8 @@ name: Release
 
 # Builds, signs and publishes one FileToss version from the private source.
 # Started by the private repository when an annotated v<version> tag is pushed.
-# Desktop installers and latest.json go to this repository's Releases; the
+# Desktop installers and latest.json go to this repository's Releases, and
+# latest.json also to the channel-beta release that prerelease apps check; the
 # Docker image goes to GHCR and Docker Hub. Failure logs go to the private repo.
 on:
   workflow_dispatch:
@@ -315,6 +316,14 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target main --title "$TAG" "$flag" \
             --notes-file "source/docs/release-notes/release-notes-$VERSION.md"
           echo "Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+      # Prerelease apps can't use releases/latest, so every version is also
+      # offered on the beta channel once its assets are public.
+      - name: Offer this version on the beta update channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          bash .github/scripts/q.sh "Update the beta channel"
+          python3 .github/scripts/update_channel.py dist-assets/latest.json
       - uses: ./.github/actions/seal-log
         if: failure()
         with:

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for the verify helper scripts. Run: python3 -m unittest .github/scripts/test_scripts.py"""
+import json
 import os
 import subprocess
 import sys
@@ -12,6 +13,7 @@ sys.path.insert(0, str(HERE))
 
 import report  # noqa: E402
 import seal  # noqa: E402
+import update_channel  # noqa: E402
 
 
 class RedactTest(unittest.TestCase):
@@ -138,6 +140,89 @@ class QuietRunnerTest(unittest.TestCase):
             files = sorted(p.name for p in Path(d).iterdir())
             self.assertEqual(files, ["00-say-hi.log", "01-fail-now.failed"])
             self.assertIn("secret-err-42", Path(d, "01-fail-now.failed").read_text())
+
+
+class VersionOrderTest(unittest.TestCase):
+    def test_semver_precedence(self):
+        ordered = ["0.4.1-beta.1", "0.5.0-beta.1", "0.5.0-beta.2", "0.5.0-beta.10",
+                   "0.5.0-rc.1", "0.5.0", "0.5.1-beta.1", "1.0.0"]
+        for older, newer in zip(ordered, ordered[1:]):
+            self.assertTrue(update_channel.is_newer(newer, older), (newer, older))
+            self.assertFalse(update_channel.is_newer(older, newer), (older, newer))
+        self.assertFalse(update_channel.is_newer("0.5.0", "0.5.0"))
+
+    def test_rejects_non_versions(self):
+        with self.assertRaises(ValueError):
+            update_channel.version_key("v0.5.0")
+
+
+class FakeGh:
+    """Stands in for the gh CLI, holding one channel release in memory."""
+
+    def __init__(self, release=False, asset=None):
+        self.release = release
+        self.asset = asset
+        self.calls = []
+
+    def __call__(self, *args, check=True):
+        self.calls.append(args[1:3])
+        code = 0
+        verb = args[2]
+        if verb == "view":
+            code = 0 if self.release else 1
+        elif verb == "create":
+            self.release = True
+        elif verb == "download":
+            if self.asset is None:
+                code = 1
+            else:
+                Path(args[args.index("--dir") + 1], "latest.json").write_text(self.asset)
+        elif verb == "upload":
+            self.asset = Path(args[4]).read_text()
+        if check and code:
+            raise subprocess.CalledProcessError(code, args)
+        return subprocess.CompletedProcess(args, code, "", "")
+
+
+class UpdateChannelTest(unittest.TestCase):
+    def manifest(self, d, version):
+        path = Path(d, "latest.json")
+        path.write_text(json.dumps({"version": version, "platforms": {}}))
+        return path
+
+    def test_first_release_creates_the_channel(self):
+        gh = FakeGh()
+        with tempfile.TemporaryDirectory() as d:
+            update_channel.publish(self.manifest(d, "0.5.0-beta.3"), "o/r", gh)
+        self.assertIn(("release", "create"), gh.calls)
+        self.assertEqual(json.loads(gh.asset)["version"], "0.5.0-beta.3")
+
+    def test_newer_version_replaces_the_manifest(self):
+        gh = FakeGh(release=True, asset=json.dumps({"version": "0.5.0-beta.3"}))
+        with tempfile.TemporaryDirectory() as d:
+            update_channel.publish(self.manifest(d, "0.5.0"), "o/r", gh)
+        self.assertNotIn(("release", "create"), gh.calls)
+        self.assertEqual(json.loads(gh.asset)["version"], "0.5.0")
+
+    def test_older_or_same_version_is_kept_out(self):
+        for version in ("0.5.0-beta.2", "0.5.0-beta.3"):
+            gh = FakeGh(release=True, asset=json.dumps({"version": "0.5.0-beta.3"}))
+            with tempfile.TemporaryDirectory() as d:
+                message = update_channel.publish(self.manifest(d, version), "o/r", gh)
+            self.assertNotIn(("release", "upload"), gh.calls)
+            self.assertIn("kept", message)
+
+    def test_channel_release_is_never_latest(self):
+        gh = FakeGh()
+        created = []
+        def record(*args, check=True):
+            if args[2] == "create":
+                created.append(args)
+            return gh(*args, check=check)
+        with tempfile.TemporaryDirectory() as d:
+            update_channel.publish(self.manifest(d, "0.5.0-beta.3"), "o/r", record)
+        self.assertIn("--prerelease", created[0])
+        self.assertIn("--latest=false", created[0])
 
 
 if __name__ == "__main__":
