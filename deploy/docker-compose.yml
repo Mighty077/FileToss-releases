@@ -1,0 +1,32 @@
+# FileToss server and web app from the published image.
+# Copy this file to your server, then run: docker compose up -d
+# Settings are read from a .env file next to it; see INSTALL.md for the list.
+services:
+  filetoss:
+    image: ghcr.io/mighty077/filetoss:latest   # or pin a version, such as v0.4.1
+    container_name: filetoss
+    restart: unless-stopped
+    ports:
+      - "${FILETOSS_BIND_HOST:-0.0.0.0}:${PORT:-8080}:8080"
+    volumes:
+      - filetoss_data:/app/data
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8080"
+      DATA_DIR: "/app/data"
+      # Keep true behind Nginx, Caddy or Cloudflare. Set false for direct LAN access.
+      TRUST_PROXY: "${TRUST_PROXY:-true}"
+      # paired-only (recommended): devices see each other only after pairing.
+      # subnet24 / private-all / exact: devices on the same network find each other.
+      LAN_GROUP_MODE: "${LAN_GROUP_MODE:-paired-only}"
+      OFFLINE_MAX_FILE_MB: "${OFFLINE_MAX_FILE_MB:-500}"
+      OFFLINE_MAX_STORAGE_MB: "${OFFLINE_MAX_STORAGE_MB:-2048}"
+      OFFLINE_TTL_HOURS: "${OFFLINE_TTL_HOURS:-24}"
+      ACCESS_KEY: "${ACCESS_KEY:-}"
+      TURN_URL: "${TURN_URL:-}"
+      TURN_USERNAME: "${TURN_USERNAME:-}"
+      TURN_CREDENTIAL: "${TURN_CREDENTIAL:-}"
+      ICE_SERVERS_JSON: "${ICE_SERVERS_JSON:-}"
+
+volumes:
+  filetoss_data:
